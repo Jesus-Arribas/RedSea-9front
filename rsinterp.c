@@ -48,6 +48,15 @@ typedef struct {
 	int fd;
 } Context;
 
+long
+RedSeaRead(CDir *entry, Context *ctx, void *buf, long nbytes, vlong offset)
+{	
+	if (offset > entry->size) offset = entry->size;
+	if ((offset + nbytes) > entry->size) nbytes = entry->size - offset;
+	return pread(ctx->fd, buf, nbytes, entry->clus * 512 + offset);
+}
+
+
 int
 RedSeaInit(char *iso, Context *ctx)
 {
