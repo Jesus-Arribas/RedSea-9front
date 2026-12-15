@@ -1,6 +1,33 @@
 #include <u.h>
 #include <libc.h>
 
+#define CDIR_FILENAME_LEN 38 //Must include terminator zero
+
+enum {
+    RS_ATTR_READ_ONLY  = 0x001,
+    RS_ATTR_DIR        = 0x010,
+    RS_ATTR_DELETED    = 0x100,
+    RS_ATTR_COMPRESSED = 0x400,
+    RS_ATTR_CONTIGUOUS = 0x800
+};
+
+typedef struct CDate CDate;
+struct CDate
+{
+	u32int time;
+	s32int date;
+};
+
+typedef struct CDir CDir;
+struct CDir
+{
+	u16int attr;
+	u8int name[CDIR_FILENAME_LEN];
+	s64int clus;
+	s64int size;
+	CDate datetime;
+};
+
 typedef struct RedSeaBoot RedSeaBoot;
 struct RedSeaBoot
 {
@@ -16,21 +43,69 @@ struct RedSeaBoot
 	u16int signature2;	//0xAA55
 };
 
-void
-RedSeaInit(char *iso)
-{
-	int fd;
+typedef struct {
 	RedSeaBoot boot;
-	fd = open(iso, OREAD);
-	if ((pread(fd, &boot, sizeof(RedSeaBoot), 0xB000) == 512)
-		&& boot.signature == 0x88
-		&& boot.signature2 == 0xAA55)
-	print("good ISO");
+	int fd;
+} Context;
+
+int
+RedSeaInit(char *iso, Context *ctx)
+{
+	if ((ctx->fd = open(iso, OREAD)) == -1) return 1;
+	
+	if ((pread(ctx->fd, &ctx->boot, sizeof(RedSeaBoot), 0xB000) == 512)
+		&& ctx->boot.signature == 0x88
+		&& ctx->boot.signature2 == 0xAA55)
+	return 0;
+	return 1;
+}
+
+CDir*
+RedSeaList(s64int clus, Context *ctx, CDir *list, int *nentries) {
+	int i, entries;
+	vlong offset;
+	CDir dir, *dirp, *aux;
+	
+	offset = clus * 512;
+	if (pread(ctx->fd, &dir,sizeof(dir), offset) != 64)
+		return nil;
+	entries = dir.size / 64;
+	dirp = malloc(dir.size);
+	if (dirp == nil) return nil;
+	aux = dirp;
+	for (i=0; i< entries; i++) {
+		if (pread(ctx->fd,aux,sizeof(dir), offset) != 64) {
+			free(dirp);
+			return nil;
+		}
+
+		if ((aux->attr & RS_ATTR_DELETED) == 0)
+			aux++;
+		offset += 64;
+	}
+	*nentries = aux - dirp;
+	if (*nentries == 0) {
+		free(dirp);
+		return nil;
+	}
+	return realloc(dirp, (uchar*)aux - (uchar*)dirp);
 }
 
 void
 main(int argc, char **argv)
-{
-	RedSeaInit("TempleOS.ISO");
+{	
+	int nentries;
+	Context ctx;
+	CDir *list;
+
+	if (RedSeaInit("TempleOS.ISO", &ctx) != 0)
+		exits("Bad image");
+	
+	list = RedSeaList(ctx.boot.root_clus, &ctx, list, &nentries);
+	
+	for (int i=0; i<nentries; i++) {
+		print("%s\n",list[i].name);
+		nentries--;
+	}
 	exits(nil);
 }
