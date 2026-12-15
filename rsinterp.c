@@ -48,6 +48,12 @@ typedef struct {
 	int fd;
 } Context;
 
+
+long RedSeaRead(CDir *entry, Context *ctx, void *buf, long nbytes, vlong offset);
+int RedSeaInit(char *iso, Context *ctx);
+int RedSeaPath(char *path, Context *ctx, CDir *entry);
+CDir* RedSeaList(s64int clus, Context *ctx, int *nentries);
+
 long
 RedSeaRead(CDir *entry, Context *ctx, void *buf, long nbytes, vlong offset)
 {	
@@ -65,12 +71,42 @@ RedSeaInit(char *iso, Context *ctx)
 	if ((pread(ctx->fd, &ctx->boot, sizeof(RedSeaBoot), 0xB000) == 512)
 		&& ctx->boot.signature == 0x88
 		&& ctx->boot.signature2 == 0xAA55)
-	return 0;
+		return 0;
 	return 1;
 }
 
+int
+RedSeaPath(char *path, Context *ctx, CDir *entry)
+{
+	int i, j, found, nfields, nentries;
+	vlong clus;
+	char *fields[64];
+	CDir *dirp;
+
+	clus = ctx->boot.root_clus;
+	nfields = getfields(path, fields, 64, 1,"/");
+	for (i=0; i<nfields; i++) {
+		found = 0;
+		dirp = RedSeaList(clus, ctx, dirp, &nentries);
+		for (j=0; j<nentries; j++) {
+			if (strcmp((char *)dirp[j].name, fields[i]) == 0) {
+				clus = dirp[j].clus;
+				*entry = dirp[j];
+				found = 1;
+				break;
+			}
+		}
+		free(dirp);
+		if (!found) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 CDir*
-RedSeaList(s64int clus, Context *ctx, CDir *list, int *nentries) {
+RedSeaList(s64int clus, Context *ctx, int *nentries)
+{
 	int i, entries;
 	vlong offset;
 	CDir dir, *dirp, *aux;
@@ -106,15 +142,28 @@ main(int argc, char **argv)
 	int nentries;
 	Context ctx;
 	CDir *list;
+	
+	CDir dir;
+	
+	char buf[1024];
+	int bytesread;
+
+	char ruta[] = "Adam";
 
 	if (RedSeaInit("TempleOS.ISO", &ctx) != 0)
 		exits("Bad image");
 	
-	list = RedSeaList(ctx.boot.root_clus, &ctx, list, &nentries);
+	if (RedSeaPath(ruta, &ctx, &dir) != 0)
+		exits("Bad route");
+	
+
+	list = RedSeaList(dir.clus, &ctx, list, &nentries);
+	
+	print("%s",buf);
 	
 	for (int i=0; i<nentries; i++) {
 		print("%s\n",list[i].name);
-		nentries--;
-	}
+	} 
+	
 	exits(nil);
 }
