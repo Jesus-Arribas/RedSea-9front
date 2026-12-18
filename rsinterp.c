@@ -49,14 +49,15 @@ typedef struct {
 } Context;
 
 
-long RedSeaRead(CDir *entry, Context *ctx, void *buf, long nbytes, vlong offset);
-int RedSeaInit(char *iso, Context *ctx);
-int RedSeaPath(char *path, Context *ctx, CDir *entry);
-CDir* RedSeaList(s64int clus, Context *ctx, int *nentries);
+long RedSeaRead(Context *ctx, CDir *entry, void *buf, long nbytes, vlong offset);
+int RedSeaInit(Context *ctx, char *iso);
+int RedSeaPath(Context *ctx, CDir *entry, char *path);
+CDir* RedSeaList(Context *ctx, s64int clus, int *nentries);
 
 long
-RedSeaRead(CDir *entry, Context *ctx, void *buf, long nbytes, vlong offset)
+RedSeaRead(Context *ctx, CDir *entry, void *buf, long nbytes, vlong offset)
 {	
+	if (nbytes < 0 || offset < 0) return -1;
 	if (offset > entry->size) offset = entry->size;
 	if ((offset + nbytes) > entry->size) nbytes = entry->size - offset;
 	return pread(ctx->fd, buf, nbytes, entry->clus * 512 + offset);
@@ -64,7 +65,7 @@ RedSeaRead(CDir *entry, Context *ctx, void *buf, long nbytes, vlong offset)
 
 
 int
-RedSeaInit(char *iso, Context *ctx)
+RedSeaInit(Context *ctx, char *iso)
 {
 	if ((ctx->fd = open(iso, OREAD)) == -1) return 1;
 	
@@ -76,7 +77,7 @@ RedSeaInit(char *iso, Context *ctx)
 }
 
 int
-RedSeaPath(char *path, Context *ctx, CDir *entry)
+RedSeaPath(Context *ctx, CDir *entry, char *path)
 {
 	int i, j, found, nfields, nentries;
 	vlong clus;
@@ -87,7 +88,7 @@ RedSeaPath(char *path, Context *ctx, CDir *entry)
 	nfields = getfields(path, fields, 64, 1,"/");
 	for (i=0; i<nfields; i++) {
 		found = 0;
-		dirp = RedSeaList(clus, ctx, dirp, &nentries);
+		dirp = RedSeaList(ctx, clus, &nentries);
 		for (j=0; j<nentries; j++) {
 			if (strcmp((char *)dirp[j].name, fields[i]) == 0) {
 				clus = dirp[j].clus;
@@ -105,7 +106,7 @@ RedSeaPath(char *path, Context *ctx, CDir *entry)
 }
 
 CDir*
-RedSeaList(s64int clus, Context *ctx, int *nentries)
+RedSeaList(Context *ctx, s64int clus, int *nentries)
 {
 	int i, entries;
 	vlong offset;
